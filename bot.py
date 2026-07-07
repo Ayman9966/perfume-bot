@@ -144,18 +144,16 @@ def get_welcome_inline_kb():
 
 def get_links_inline_kb(code):
     partner_url = PARTNER_BASE + code
-    referral_url = REFERRAL_BASE + code
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📋 نسخ الكود", switch_inline_query=code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", switch_inline_query=referral_url)],
+        [InlineKeyboardButton(text="📋 نسخ الكود", callback_data="copy_code:" + code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", callback_data="copy_ref:" + code)],
         [InlineKeyboardButton(text="📊 فتح لوحة التحكم", url=partner_url), InlineKeyboardButton(text="💰 طلب سحب", callback_data="withdraw_request")],
         [InlineKeyboardButton(text="📞 تواصل معنا", callback_data="contact")],
     ])
 
 def get_success_inline_kb(code):
     partner_url = PARTNER_BASE + code
-    referral_url = REFERRAL_BASE + code
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📋 نسخ الكود", switch_inline_query=code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", switch_inline_query=referral_url)],
+        [InlineKeyboardButton(text="📋 نسخ الكود", callback_data="copy_code:" + code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", callback_data="copy_ref:" + code)],
         [InlineKeyboardButton(text="📊 فتح لوحة التحكم", url=partner_url), InlineKeyboardButton(text="💰 طلب سحب", callback_data="withdraw_request")],
         [InlineKeyboardButton(text="📞 تواصل معنا", callback_data="contact")],
     ])
@@ -185,8 +183,7 @@ async def daily_backup_task():
         await asyncio.sleep(wait_seconds)
         try:
             backup_file = create_backup()
-            await bot.send_message(ADMIN_ID, "Backup daily created!
-File: " + backup_file)
+            await bot.send_message(ADMIN_ID, "Backup daily created!\nFile: " + backup_file)
         except Exception as e:
             logging.error("Backup error: " + str(e))
 
@@ -208,43 +205,20 @@ async def refresh_main_message_after_24h(user_id):
     partner_url = PARTNER_BASE + user["code"]
     referral_url = REFERRAL_BASE + user["code"]
     main_msg = (
-        "👋 مرحبا بك مجددا " + user["name"] + "!
-
-"
-        "👤 بياناتك:
-"
-        "• الاسم: " + user["name"] + "
-"
-        "• الموبايل: " + user["phone"] + "
-"
-        "• الكود: " + user["code"] + "
-"
-        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
-
-"
-        "🎁 الكود الخاص بيك:
-"
-        "🔑 " + user["code"] + "
-
-"
-        "🔗 لينك التسويق (Referral):
-" + referral_url + "
-
-"
-        "📊 لوحة التحكم:
-" + partner_url + "
-
-"
-        "📖 شرح الروابط:
-
-"
-        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
-"
-        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
-"
-        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
-
-"
+        "👋 مرحبا بك مجددا " + user["name"] + "!\n\n"
+        "👤 بياناتك:\n"
+        "• الاسم: " + user["name"] + "\n"
+        "• الموبايل: " + user["phone"] + "\n"
+        "• الكود: " + user["code"] + "\n"
+        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "\n\n"
+        "🎁 الكود الخاص بيك:\n"
+        "🔑 " + user["code"] + "\n\n"
+        "🔗 لينك التسويق (Referral):\n" + referral_url + "\n\n"
+        "📊 لوحة التحكم:\n" + partner_url + "\n\n"
+        "📖 شرح الروابط:\n\n"
+        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك\n"
+        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك\n"
+        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها\n\n"
         "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
     )
     try:
@@ -267,43 +241,20 @@ async def cmd_start(message: types.Message, state: FSMContext):
         referral_url = REFERRAL_BASE + user["code"]
 
         welcome_back = (
-            "👋 مرحبا بك مجددا " + user["name"] + "!
-
-"
-            "👤 بياناتك:
-"
-            "• الاسم: " + user["name"] + "
-"
-            "• الموبايل: " + user["phone"] + "
-"
-            "• الكود: " + user["code"] + "
-"
-            "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
-
-"
-            "🎁 الكود الخاص بيك:
-"
-            "🔑 " + user["code"] + "
-
-"
-            "🔗 لينك التسويق (Referral):
-" + referral_url + "
-
-"
-            "📊 لوحة التحكم:
-" + partner_url + "
-
-"
-            "📖 شرح الروابط:
-
-"
-            "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
-"
-            "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
-"
-            "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
-
-"
+            "👋 مرحبا بك مجددا " + user["name"] + "!\n\n"
+            "👤 بياناتك:\n"
+            "• الاسم: " + user["name"] + "\n"
+            "• الموبايل: " + user["phone"] + "\n"
+            "• الكود: " + user["code"] + "\n"
+            "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "\n\n"
+            "🎁 الكود الخاص بيك:\n"
+            "🔑 " + user["code"] + "\n\n"
+            "🔗 لينك التسويق (Referral):\n" + referral_url + "\n\n"
+            "📊 لوحة التحكم:\n" + partner_url + "\n\n"
+            "📖 شرح الروابط:\n\n"
+            "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك\n"
+            "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك\n"
+            "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها\n\n"
             "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
         )
 
@@ -313,26 +264,14 @@ async def cmd_start(message: types.Message, state: FSMContext):
         return
 
     welcome_text = (
-        "هلا بيك في D-Perfu! العطور مش بس براند، العطور معانا استثمار.
-
-"
-        "نظام الافلييت بتاعنا معمول مخصوص عشانك! من غير اي راس مال، هتقدر تكسب فلوس من كل عملية شراء بتتم من خلالك.
-
-"
-        "الدنيا سهلة خالص:
-"
-        "هتاخد لينك وكود خاص بيك لوحدك.
-"
-        "هتشير اللينك مع صحابك ومعارفك وعلى السوشيال ميديا.
-"
-        "اي حد يشتري.. عمولتك في جيبك، وتقدر تسحبها في اي وقت.
-
-"
-        "اتفرج على المنتجات وشوف جودة عطورنا الاول من هنا:
-"
-        "https://d-perfu.vercel.app/
-
-"
+        "هلا بيك في D-Perfu! العطور مش بس براند، العطور معانا استثمار.\n\n"
+        "نظام الافلييت بتاعنا معمول مخصوص عشانك! من غير اي راس مال، هتقدر تكسب فلوس من كل عملية شراء بتتم من خلالك.\n\n"
+        "الدنيا سهلة خالص:\n"
+        "هتاخد لينك وكود خاص بيك لوحدك.\n"
+        "هتشير اللينك مع صحابك ومعارفك وعلى السوشيال ميديا.\n"
+        "اي حد يشتري.. عمولتك في جيبك، وتقدر تسحبها في اي وقت.\n\n"
+        "اتفرج على المنتجات وشوف جودة عطورنا الاول من هنا:\n"
+        "https://d-perfu.vercel.app/\n\n"
         "حابب تنضم لينا وتبدأ تكسب؟ كمل خطوات التسجيل تحت.."
     )
 
@@ -342,9 +281,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
 @dp.callback_query(F.data == "register")
 async def cb_register(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer("يلا نسجلك!")
-    bot_msg = await callback.message.answer("يلا نسجلك!
-
-اول حاجة، اكتب اسمك الكامل:")
+    bot_msg = await callback.message.answer("يلا نسجلك!\n\nاول حاجة، اكتب اسمك الكامل:")
     await state.update_data(bot_name_msg_id=bot_msg.message_id)
     await state.set_state(Registration.waiting_name)
 
@@ -360,11 +297,8 @@ async def cb_contact(callback: types.CallbackQuery, state: FSMContext):
 
     bot_msg = await bot.send_message(
         callback.from_user.id,
-        "📞 تواصل مع الدعم
-
-"
-        "اكتب لنا المشكلة او الاستفسار اللي عندك:
-"
+        "📞 تواصل مع الدعم\n\n"
+        "اكتب لنا المشكلة او الاستفسار اللي عندك:\n"
         "(ممكن تكتب تفاصيل كاملة)",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]
@@ -399,11 +333,8 @@ async def process_support_issue(message: types.Message, state: FSMContext):
 
     bot_msg = await bot.send_message(
         message.chat.id,
-        "📱 تمام!
-
-"
-        "دلوقتي ارسل رقم واتسابك علشان نقدر نتواصل معاك:
-"
+        "📱 تمام!\n\n"
+        "دلوقتي ارسل رقم واتسابك علشان نقدر نتواصل معاك:\n"
         "(مثلا: 01234567890)",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]
@@ -440,14 +371,9 @@ async def process_support_whatsapp(message: types.Message, state: FSMContext):
     # Send confirmation to user
     confirm_msg = await bot.send_message(
         message.chat.id,
-        "✅ تم استلام طلبك بنجاح!
-
-"
-        "📋 المشكلة: " + issue_text + "
-"
-        "📱 واتساب: " + whatsapp + "
-
-"
+        "✅ تم استلام طلبك بنجاح!\n\n"
+        "📋 المشكلة: " + issue_text + "\n"
+        "📱 واتساب: " + whatsapp + "\n\n"
         "هنرد عليك في اقرب وقت ان شاء الله 🙏"
     )
 
@@ -457,28 +383,15 @@ async def process_support_whatsapp(message: types.Message, state: FSMContext):
     user_phone = user['phone'] if user else 'N/A'
 
     admin_text = (
-        "🎫 تيكت دعم جديد!
-
-"
-        "👤 المستخدم: " + user_name + "
-"
-        "📱 موبايل المسجل: " + user_phone + "
-"
-        "🆔 ID: " + str(message.chat.id) + "
-
-"
-        "📋 المشكلة:
-"
-        "------------------------------
-"
-        + issue_text + "
-"
-        "------------------------------
-
-"
-        "📱 واتساب للتواصل: " + whatsapp + "
-
-"
+        "🎫 تيكت دعم جديد!\n\n"
+        "👤 المستخدم: " + user_name + "\n"
+        "📱 موبايل المسجل: " + user_phone + "\n"
+        "🆔 ID: " + str(message.chat.id) + "\n\n"
+        "📋 المشكلة:\n"
+        "------------------------------\n"
+        + issue_text + "\n"
+        "------------------------------\n\n"
+        "📱 واتساب للتواصل: " + whatsapp + "\n\n"
         "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M")
     )
 
@@ -527,43 +440,20 @@ async def cb_show_links(callback: types.CallbackQuery):
     partner_url = PARTNER_BASE + user["code"]
     referral_url = REFERRAL_BASE + user["code"]
     links_text = (
-        "📦 روابطك في D-Perfu
-
-"
-        "👤 بياناتك:
-"
-        "• الاسم: " + user["name"] + "
-"
-        "• الموبايل: " + user["phone"] + "
-"
-        "• الكود: " + user["code"] + "
-"
-        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
-
-"
-        "🎁 الكود الخاص بيك:
-"
-        "🔑 " + user["code"] + "
-
-"
-        "🔗 لينك التسويق (Referral):
-" + referral_url + "
-
-"
-        "📊 لوحة التحكم:
-" + partner_url + "
-
-"
-        "📖 شرح الروابط:
-
-"
-        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
-"
-        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
-"
-        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
-
-"
+        "📦 روابطك في D-Perfu\n\n"
+        "👤 بياناتك:\n"
+        "• الاسم: " + user["name"] + "\n"
+        "• الموبايل: " + user["phone"] + "\n"
+        "• الكود: " + user["code"] + "\n"
+        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "\n\n"
+        "🎁 الكود الخاص بيك:\n"
+        "🔑 " + user["code"] + "\n\n"
+        "🔗 لينك التسويق (Referral):\n" + referral_url + "\n\n"
+        "📊 لوحة التحكم:\n" + partner_url + "\n\n"
+        "📖 شرح الروابط:\n\n"
+        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك\n"
+        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك\n"
+        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها\n\n"
         "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
     )
     await callback.message.answer(links_text, reply_markup=get_links_inline_kb(user["code"]))
@@ -577,13 +467,22 @@ async def cb_withdraw_request(callback: types.CallbackQuery, state: FSMContext):
         return
     sent_msg = await bot.send_message(
         chat_id,
-        "💰 طلب سحب
-
-اختار طريقة الدفع:",
+        "💰 طلب سحب\n\nاختار طريقة الدفع:",
         reply_markup=get_payment_inline_kb()
     )
     await state.update_data(withdraw_msg_id=sent_msg.message_id)
     await state.set_state(Withdrawal.choose_method)
+
+@dp.callback_query(F.data.startswith("copy_code:"))
+async def cb_copy_code(callback: types.CallbackQuery):
+    code = callback.data.split(":")[1]
+    await callback.answer("الكود: " + code + " - انسخه من الرسالة!", show_alert=True)
+
+@dp.callback_query(F.data.startswith("copy_ref:"))
+async def cb_copy_ref(callback: types.CallbackQuery):
+    code = callback.data.split(":")[1]
+    url = REFERRAL_BASE + code
+    await callback.answer("اللينك: " + url + " - انسخه من الرسالة!", show_alert=True)
 
 # ============ REGISTRATION ============
 @dp.message(Registration.waiting_name)
@@ -600,9 +499,7 @@ async def process_name(message: types.Message, state: FSMContext):
             pass
     await state.update_data(name=name)
     await message.delete()
-    msg = "تمام " + name + "!
-
-دلوقتي ارسل رقم موبايلك للتواصل:"
+    msg = "تمام " + name + "!\n\nدلوقتي ارسل رقم موبايلك للتواصل:"
     bot_msg = await message.answer(msg)
     await state.update_data(bot_phone_msg_id=bot_msg.message_id)
     await state.set_state(Registration.waiting_phone)
@@ -637,101 +534,54 @@ async def process_phone(message: types.Message, state: FSMContext):
     }
     save_data()
     admin_notify = (
-        "مسوق جديد سجل!
-
-"
-        "الاسم: " + name + "
-"
-        "الموبايل: " + phone + "
-"
-        "الكود: " + code + "
-"
-        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
-
-"
+        "مسوق جديد سجل!\n\n"
+        "الاسم: " + name + "\n"
+        "الموبايل: " + phone + "\n"
+        "الكود: " + code + "\n"
+        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "\n\n"
         "اجمالي المسجلين: " + str(len(users))
     )
     try:
         await bot.send_message(ADMIN_ID, admin_notify)
     except Exception:
         pass
-    progress_msg = await message.answer("جاري انشاء حسابك...
-
-[----------] 0%")
+    progress_msg = await message.answer("جاري انشاء حسابك...\n\n[----------] 0%")
     for i in range(1, 6):
         await asyncio.sleep(1)
         filled = "=" * i
         empty = "-" * (10 - i)
         percent = i * 20
-        bar_text = "جاري انشاء حسابك...
-
-[" + filled + empty + "] " + str(percent) + "%"
+        bar_text = "جاري انشاء حسابك...\n\n[" + filled + empty + "] " + str(percent) + "%"
         await progress_msg.edit_text(bar_text)
     await asyncio.sleep(0.5)
     await progress_msg.delete()
     partner_url = PARTNER_BASE + code
     referral_url = REFERRAL_BASE + code
     success_text = (
-        "✅ تم تسجيل حسابك بنجاح في D-Perfu!
-
-"
-        "👤 بياناتك:
-"
-        "• الاسم: " + name + "
-"
-        "• الموبايل: " + phone + "
-"
-        "• تاريخ التسجيل: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
-
-"
-        "🎁 الكود الخاص بيك:
-"
-        "🔑 " + code + "
-
-"
-        "🔗 لينك التسويق (Referral):
-" + referral_url + "
-
-"
-        "📊 لوحة التحكم:
-" + partner_url + "
-
-"
-        "📖 شرح الروابط:
-
-"
-        "🔑 الكود:
-"
-        "هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك.
-"
-        "كل عميل بيستخدم الكود بتاعك، العمولة بتتسجل ليك.
-
-"
-        "🔗 لينك التسويق:
-"
-        "شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك.
-"
-        "ممكن تشاركه على فيسبوك، واتساب، انستجرام، تيك توك، او اي مكان!
-
-"
-        "📊 لوحة التحكم:
-"
-        "شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها.
-"
-        "تقدر تتابع كل حاجة من هناك.
-
-"
-        "💡 نصائح للنجاح:
-"
-        "• انسخ اللينك وشاركه مع صحابك ومعارفك
-"
-        "• انشر على السوشيال ميديا (فيسبوك، انستجرام، تيك توك)
-"
-        "• شارك الكود مع العملاء اللي بيشتروا مباشرة
-"
-        "• كل ما حد يشتري من خلالك، عمولتك في جيبك!
-
-"
+        "✅ تم تسجيل حسابك بنجاح في D-Perfu!\n\n"
+        "👤 بياناتك:\n"
+        "• الاسم: " + name + "\n"
+        "• الموبايل: " + phone + "\n"
+        "• تاريخ التسجيل: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "\n\n"
+        "🎁 الكود الخاص بيك:\n"
+        "🔑 " + code + "\n\n"
+        "🔗 لينك التسويق (Referral):\n" + referral_url + "\n\n"
+        "📊 لوحة التحكم:\n" + partner_url + "\n\n"
+        "📖 شرح الروابط:\n\n"
+        "🔑 الكود:\n"
+        "هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك.\n"
+        "كل عميل بيستخدم الكود بتاعك، العمولة بتتسجل ليك.\n\n"
+        "🔗 لينك التسويق:\n"
+        "شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك.\n"
+        "ممكن تشاركه على فيسبوك، واتساب، انستجرام، تيك توك، او اي مكان!\n\n"
+        "📊 لوحة التحكم:\n"
+        "شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها.\n"
+        "تقدر تتابع كل حاجة من هناك.\n\n"
+        "💡 نصائح للنجاح:\n"
+        "• انسخ اللينك وشاركه مع صحابك ومعارفك\n"
+        "• انشر على السوشيال ميديا (فيسبوك، انستجرام، تيك توك)\n"
+        "• شارك الكود مع العملاء اللي بيشتروا مباشرة\n"
+        "• كل ما حد يشتري من خلالك، عمولتك في جيبك!\n\n"
         "📞 للاستفسارات: اضغط تواصل معنا من القائمة"
     )
     sent_msg = await message.answer(success_text, reply_markup=get_success_inline_kb(code))
@@ -753,18 +603,14 @@ async def choose_payment_method(callback: types.CallbackQuery, state: FSMContext
             await bot.edit_message_text(
                 chat_id=callback.from_user.id,
                 message_id=withdraw_msg_id,
-                text=method_name + "
-
-اكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:",
+                text=method_name + "\n\nاكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:",
                 reply_markup=None
             )
         except Exception:
             pass
     else:
         await callback.message.answer(
-            method_name + "
-
-اكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:"
+            method_name + "\n\nاكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:"
         )
     await state.set_state(Withdrawal.enter_account)
 
@@ -794,16 +640,10 @@ async def process_account_number(message: types.Message, state: FSMContext):
         "admin_message_id": None,
     }
     msg = (
-        "✅ تم ارسال طلب السحب بنجاح!
-
-"
-        "الطريقة: " + method_name + "
-"
-        "الحساب: " + account + "
-
-"
-        "هنراجع طلبك ونحولك الفلوس في اقرب وقت.
-"
+        "✅ تم ارسال طلب السحب بنجاح!\n\n"
+        "الطريقة: " + method_name + "\n"
+        "الحساب: " + account + "\n\n"
+        "هنراجع طلبك ونحولك الفلوس في اقرب وقت.\n"
         "هنبعتلك رسالة لما يتم التحويل"
     )
     if withdraw_msg_id:
@@ -823,24 +663,13 @@ async def process_account_number(message: types.Message, state: FSMContext):
         withdrawal_requests[request_id]["user_message_id"] = sent_msg.message_id
     save_data()
     admin_text = (
-        "طلب سحب جديد!
-
-"
-        "الاسم: " + user["name"] + "
-"
-        "الموبايل: " + user["phone"] + "
-"
-        "الكود: " + user["code"] + "
-
-"
-        "الطريقة: " + method_name + "
-"
-        "الحساب: " + account + "
-
-"
-        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
-
-"
+        "طلب سحب جديد!\n\n"
+        "الاسم: " + user["name"] + "\n"
+        "الموبايل: " + user["phone"] + "\n"
+        "الكود: " + user["code"] + "\n\n"
+        "الطريقة: " + method_name + "\n"
+        "الحساب: " + account + "\n\n"
+        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "\n\n"
         "اضغط تم التحويل لما تخلص التحويل"
     )
     await bot.send_message(
@@ -872,30 +701,18 @@ async def approve_withdrawal(callback: types.CallbackQuery):
     except Exception:
         pass
     completed_text = (
-        "✅ تم التحويل!
-
-"
-        "الاسم: " + req["user_name"] + "
-"
-        "الطريقة: " + req["method"] + "
-"
-        "الحساب: " + req["account"] + "
-
-"
-        "تم التحويل بنجاح
-"
+        "✅ تم التحويل!\n\n"
+        "الاسم: " + req["user_name"] + "\n"
+        "الطريقة: " + req["method"] + "\n"
+        "الحساب: " + req["account"] + "\n\n"
+        "تم التحويل بنجاح\n"
         "الوقت: " + req["completed_at"]
     )
     await callback.message.edit_text(completed_text)
     user_msg = (
-        "✅ تم تحويل المبلغ!
-
-"
-        "الطريقة: " + req["method"] + "
-"
-        "الحساب: " + req["account"] + "
-
-"
+        "✅ تم تحويل المبلغ!\n\n"
+        "الطريقة: " + req["method"] + "\n"
+        "الحساب: " + req["account"] + "\n\n"
         "شكرا ليك!"
     )
     try:
@@ -925,24 +742,16 @@ async def reject_withdrawal(callback: types.CallbackQuery):
     except Exception:
         pass
     rejected_text = (
-        "❌ تم الرفض!
-
-"
-        "الاسم: " + req["user_name"] + "
-"
-        "الطريقة: " + req["method"] + "
-"
-        "الحساب: " + req["account"] + "
-
-"
+        "❌ تم الرفض!\n\n"
+        "الاسم: " + req["user_name"] + "\n"
+        "الطريقة: " + req["method"] + "\n"
+        "الحساب: " + req["account"] + "\n\n"
         "تم رفض الطلب"
     )
     await callback.message.edit_text(rejected_text)
     await bot.send_message(
         req["user_id"],
-        "❌ تم رفض طلب السحب
-
-"
+        "❌ تم رفض طلب السحب\n\n"
         "لو عندك استفسار، تواصل معانا من خلال تواصل معنا"
     )
     save_data()
@@ -955,9 +764,7 @@ async def cmd_broadcast(message: types.Message, state: FSMContext):
         await message.answer("مش مسموح ليك!")
         return
     await message.answer(
-        "ارسل الرسالة اللي عايز تبعتها لكل المستخدمين:
-
-"
+        "ارسل الرسالة اللي عايز تبعتها لكل المستخدمين:\n\n"
         "ملاحظة: الرسالة ممكن تكون نص، صورة، فيديو، او اي حاجة."
     )
     await state.set_state(Broadcast.waiting_message)
@@ -973,8 +780,7 @@ async def process_broadcast(message: types.Message, state: FSMContext):
     failed_count = 0
     global broadcast_messages
     broadcast_messages = {}
-    await message.answer("جاري الارسال...
-عدد المستخدمين: " + str(total_users))
+    await message.answer("جاري الارسال...\nعدد المستخدمين: " + str(total_users))
     for user_id in users.keys():
         try:
             sent_msg = await message.copy_to(user_id)
@@ -987,16 +793,10 @@ async def process_broadcast(message: types.Message, state: FSMContext):
             failed_count += 1
     save_data()
     result_text = (
-        "تم الارسال!
-
-"
-        "عدد المستخدمين: " + str(total_users) + "
-"
-        "تم الارسال: " + str(sent_count) + "
-"
-        "فشل: " + str(failed_count) + "
-
-"
+        "تم الارسال!\n\n"
+        "عدد المستخدمين: " + str(total_users) + "\n"
+        "تم الارسال: " + str(sent_count) + "\n"
+        "فشل: " + str(failed_count) + "\n\n"
         "للمسح: اكتب /broadcastclear"
     )
     await message.answer(result_text)
@@ -1016,14 +816,9 @@ async def cmd_broadcast_clear(message: types.Message, state: FSMContext):
         [InlineKeyboardButton(text="نعم، امسح", callback_data="confirm_clear_broadcast"), InlineKeyboardButton(text="لا، الغي", callback_data="cancel_clear_broadcast")],
     ])
     await message.answer(
-        "تحذير!
-
-"
-        "هتمسح " + str(total_broadcasts) + " رسالة بث من شات " + str(total_users) + " مستخدم
-"
-        "الرسايل هتتمسح من عند المستخدمين.
-
-"
+        "تحذير!\n\n"
+        "هتمسح " + str(total_broadcasts) + " رسالة بث من شات " + str(total_users) + " مستخدم\n"
+        "الرسايل هتتمسح من عند المستخدمين.\n\n"
         "متأكد؟",
         reply_markup=confirm_kb
     )
@@ -1038,8 +833,7 @@ async def confirm_broadcast_clear(callback: types.CallbackQuery, state: FSMConte
     failed_count = 0
     total_to_delete = sum(len(msgs) for msgs in broadcast_messages.values())
     status_msg = await callback.message.answer(
-        "جاري المسح...
-0 / " + str(total_to_delete)
+        "جاري المسح...\n0 / " + str(total_to_delete)
     )
     processed = 0
     users_to_clear = list(broadcast_messages.keys())
@@ -1055,8 +849,7 @@ async def confirm_broadcast_clear(callback: types.CallbackQuery, state: FSMConte
             if processed % 10 == 0:
                 try:
                     await status_msg.edit_text(
-                        "جاري المسح...
-" + str(processed) + " / " + str(total_to_delete)
+                        "جاري المسح...\n" + str(processed) + " / " + str(total_to_delete)
                     )
                 except Exception:
                     pass
@@ -1065,20 +858,14 @@ async def confirm_broadcast_clear(callback: types.CallbackQuery, state: FSMConte
     save_data()
     try:
         await status_msg.edit_text(
-            "تم المسح!
-
-"
-            "تم المسح: " + str(deleted_count) + "
-"
+            "تم المسح!\n\n"
+            "تم المسح: " + str(deleted_count) + "\n"
             "فشل: " + str(failed_count)
         )
     except Exception:
         await callback.message.answer(
-            "تم المسح!
-
-"
-            "تم المسح: " + str(deleted_count) + "
-"
+            "تم المسح!\n\n"
+            "تم المسح: " + str(deleted_count) + "\n"
             "فشل: " + str(failed_count)
         )
 
@@ -1101,8 +888,7 @@ async def cmd_backup(message: types.Message):
             await bot.send_document(
                 ADMIN_ID,
                 document=types.FSInputFile(backup_file),
-                caption="Backup created!
-File: " + backup_file
+                caption="Backup created!\nFile: " + backup_file
             )
     except Exception as e:
         await message.answer("Error creating backup: " + str(e))
@@ -1113,9 +899,7 @@ async def cmd_restore(message: types.Message):
         await message.answer("مش مسموح ليك!")
         return
     await message.answer(
-        "ابعت ملف الباك اب (backup_xxx.json) علشان نسترجع البيانات.
-
-"
+        "ابعت ملف الباك اب (backup_xxx.json) علشان نسترجع البيانات.\n\n"
         "تحذير: البيانات الحالية هتتستبدل!"
     )
 
@@ -1133,11 +917,8 @@ async def handle_document(message: types.Message):
         await bot.download_file(file.file_path, download_path)
         restore_backup(download_path)
         await message.answer(
-            "تم استرجاع البيانات بنجاح!
-
-"
-            "عدد المستخدمين: " + str(len(users)) + "
-"
+            "تم استرجاع البيانات بنجاح!\n\n"
+            "عدد المستخدمين: " + str(len(users)) + "\n"
             "عدد طلبات السحب: " + str(len(withdrawal_requests))
         )
     except Exception as e:
@@ -1155,26 +936,15 @@ async def cb_admin_panel(callback: types.CallbackQuery):
     pending_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "pending")
     total_broadcasts = sum(len(msgs) for msgs in broadcast_messages.values())
     admin_text = (
-        "🔧 لوحة الأدمن
-
-"
-        "عدد المسجلين: " + str(total_users) + "
-"
-        "اجمالي طلبات السحب: " + str(total_requests) + "
-"
-        "طلبات معلقة: " + str(pending_requests) + "
-"
-        "رسايل بث قابلة للمسح: " + str(total_broadcasts) + "
-
-"
-        "Commands:
-"
-        "/broadcast - ارسال رسالة للكل
-"
-        "/broadcastclear - مسح رسايل البث
-"
-        "/backup - باك يدوي
-"
+        "🔧 لوحة الأدمن\n\n"
+        "عدد المسجلين: " + str(total_users) + "\n"
+        "اجمالي طلبات السحب: " + str(total_requests) + "\n"
+        "طلبات معلقة: " + str(pending_requests) + "\n"
+        "رسايل بث قابلة للمسح: " + str(total_broadcasts) + "\n\n"
+        "Commands:\n"
+        "/broadcast - ارسال رسالة للكل\n"
+        "/broadcastclear - مسح رسايل البث\n"
+        "/backup - باك يدوي\n"
         "/restore - استرجاع باك اب"
     )
     await callback.message.answer(admin_text, reply_markup=get_admin_inline_kb())
@@ -1191,15 +961,10 @@ async def cb_admin_withdrawals(callback: types.CallbackQuery):
         return
     for req in pending:
         req_text = (
-            "📋 طلب سحب معلق
-
-"
-            "الاسم: " + req["user_name"] + "
-"
-            "الطريقة: " + req["method"] + "
-"
-            "الحساب: " + req["account"] + "
-"
+            "📋 طلب سحب معلق\n\n"
+            "الاسم: " + req["user_name"] + "\n"
+            "الطريقة: " + req["method"] + "\n"
+            "الحساب: " + req["account"] + "\n"
             "الوقت: " + req["requested_at"]
         )
         req_kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -1218,15 +983,10 @@ async def cb_admin_stats(callback: types.CallbackQuery):
     pending_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "pending")
     completed_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "completed")
     stats_text = (
-        "📊 احصائيات المنصة
-
-"
-        "اجمالي المسجلين: " + str(total_users) + "
-"
-        "اجمالي طلبات السحب: " + str(total_requests) + "
-"
-        "طلبات معلقة: " + str(pending_requests) + "
-"
+        "📊 احصائيات المنصة\n\n"
+        "اجمالي المسجلين: " + str(total_users) + "\n"
+        "اجمالي طلبات السحب: " + str(total_requests) + "\n"
+        "طلبات معلقة: " + str(pending_requests) + "\n"
         "طلبات مكتملة: " + str(completed_requests)
     )
     await callback.message.answer(stats_text, reply_markup=get_back_inline_kb())
