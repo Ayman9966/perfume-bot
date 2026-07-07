@@ -14,12 +14,15 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 
 # For Render health check server
+import aiohttp
 from aiohttp import web
 
 # ============ CONFIG ============
+# Read from environment variables (set these in Render dashboard)
 TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
+# Validate required env vars
 if not TOKEN:
     raise ValueError("BOT_TOKEN environment variable is required!")
 if not ADMIN_ID:
@@ -82,6 +85,15 @@ def create_backup():
         json.dump(data, f, ensure_ascii=False, indent=2)
     return backup_file
 
+def restore_backup(backup_file):
+    global users, withdrawal_requests, broadcast_messages
+    with open(backup_file, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+        users = {int(k): v for k, v in data.get('users', {}).items()}
+        withdrawal_requests = data.get('withdrawal_requests', {})
+        broadcast_messages = {int(k): v for k, v in data.get('broadcast_messages', {}).items()}
+    save_data()
+
 load_data()
 
 # ============ STATES ============
@@ -118,6 +130,12 @@ def get_main_inline_kb(is_admin=False):
         kb.append([InlineKeyboardButton(text="🔧 لوحة الأدمن", callback_data="admin_panel")])
     return InlineKeyboardMarkup(inline_keyboard=kb)
 
+def get_admin_inline_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📋 طلبات السحب", callback_data="admin_withdrawals"), InlineKeyboardButton(text="📊 الإحصائيات", callback_data="admin_stats")],
+        [InlineKeyboardButton(text="⬅️ رجوع", callback_data="back_to_main")],
+    ])
+
 def get_welcome_inline_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🛍️ شوف المنتجات", url="https://d-perfu.vercel.app/"), InlineKeyboardButton(text="📝 سجل دلوقتي", callback_data="register")],
@@ -125,9 +143,20 @@ def get_welcome_inline_kb():
     ])
 
 def get_links_inline_kb(code):
+    partner_url = PARTNER_BASE + code
+    referral_url = REFERRAL_BASE + code
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📋 نسخ الكود", callback_data="copy_code:" + code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", callback_data="copy_ref:" + code)],
-        [InlineKeyboardButton(text="📊 فتح لوحة التحكم", url=PARTNER_BASE + code), InlineKeyboardButton(text="💰 طلب سحب", callback_data="withdraw_request")],
+        [InlineKeyboardButton(text="📋 نسخ الكود", switch_inline_query=code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", switch_inline_query=referral_url)],
+        [InlineKeyboardButton(text="📊 فتح لوحة التحكم", url=partner_url), InlineKeyboardButton(text="💰 طلب سحب", callback_data="withdraw_request")],
+        [InlineKeyboardButton(text="📞 تواصل معنا", callback_data="contact")],
+    ])
+
+def get_success_inline_kb(code):
+    partner_url = PARTNER_BASE + code
+    referral_url = REFERRAL_BASE + code
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📋 نسخ الكود", switch_inline_query=code), InlineKeyboardButton(text="🔗 نسخ لينك التسويق", switch_inline_query=referral_url)],
+        [InlineKeyboardButton(text="📊 فتح لوحة التحكم", url=partner_url), InlineKeyboardButton(text="💰 طلب سحب", callback_data="withdraw_request")],
         [InlineKeyboardButton(text="📞 تواصل معنا", callback_data="contact")],
     ])
 
@@ -142,6 +171,11 @@ def get_admin_action_inline_kb(request_id):
         [InlineKeyboardButton(text="✅ تم التحويل", callback_data="approve:" + request_id), InlineKeyboardButton(text="❌ رفض", callback_data="reject:" + request_id)],
     ])
 
+def get_back_inline_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ رجوع للقائمة", callback_data="back_to_main")],
+    ])
+
 # ============ DAILY BACKUP TASK ============
 async def daily_backup_task():
     while True:
@@ -151,34 +185,73 @@ async def daily_backup_task():
         await asyncio.sleep(wait_seconds)
         try:
             backup_file = create_backup()
-            await bot.send_message(ADMIN_ID, f"Backup daily created!\nFile: {backup_file}")
+            await bot.send_message(ADMIN_ID, "Backup daily created!
+File: " + backup_file)
         except Exception as e:
             logging.error("Backup error: " + str(e))
 
 # ============ REFRESH MAIN MESSAGE TASK ============
 async def refresh_main_message_after_24h(user_id):
-    await asyncio.sleep(86400)
+    """After 24 hours, delete old main message and send fresh one at bottom of chat."""
+    await asyncio.sleep(86400)  # 24 hours = 86400 seconds
     user = users.get(user_id)
     if not user:
+        logging.error(f"User {user_id} not found for refresh")
         return
     old_msg_id = user.get("main_msg_id")
     if old_msg_id:
         try:
             await bot.delete_message(user_id, old_msg_id)
+            logging.info(f"Deleted old main message {old_msg_id} for user {user_id}")
         except Exception as e:
             logging.error(f"Failed to delete old main message: {e}")
-    
     partner_url = PARTNER_BASE + user["code"]
     referral_url = REFERRAL_BASE + user["code"]
     main_msg = (
-        f"👋 مرحبا بك مجددا {user['name']}!\n\n"
-        f"👤 بياناتك:\n• الاسم: {user['name']}\n• الموبايل: {user['phone']}\n• الكود: {user['code']}\n\n"
-        f"🔗 لينك التسويق:\n{referral_url}\n\n📊 لوحة التحكم:\n{partner_url}"
+        "👋 مرحبا بك مجددا " + user["name"] + "!
+
+"
+        "👤 بياناتك:
+"
+        "• الاسم: " + user["name"] + "
+"
+        "• الموبايل: " + user["phone"] + "
+"
+        "• الكود: " + user["code"] + "
+"
+        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
+
+"
+        "🎁 الكود الخاص بيك:
+"
+        "🔑 " + user["code"] + "
+
+"
+        "🔗 لينك التسويق (Referral):
+" + referral_url + "
+
+"
+        "📊 لوحة التحكم:
+" + partner_url + "
+
+"
+        "📖 شرح الروابط:
+
+"
+        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
+"
+        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
+"
+        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
+
+"
+        "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
     )
     try:
         sent_msg = await bot.send_message(user_id, main_msg, reply_markup=get_links_inline_kb(user["code"]))
         users[user_id]["main_msg_id"] = sent_msg.message_id
         save_data()
+        logging.info(f"Refreshed main message for user {user_id}")
     except Exception as e:
         logging.error(f"Failed to refresh main message: {e}")
 
@@ -192,34 +265,94 @@ async def cmd_start(message: types.Message, state: FSMContext):
         user = users[chat_id]
         partner_url = PARTNER_BASE + user["code"]
         referral_url = REFERRAL_BASE + user["code"]
+
         welcome_back = (
-            f"👋 مرحبا بك مجددا {user['name']}!\n\n"
-            f"👤 بياناتك:\n• الاسم: {user['name']}\n• الموبايل: {user['phone']}\n• الكود: {user['code']}\n\n"
-            f"🔗 لينك التسويق:\n{referral_url}\n\n📊 لوحة التحكم:\n{partner_url}"
+            "👋 مرحبا بك مجددا " + user["name"] + "!
+
+"
+            "👤 بياناتك:
+"
+            "• الاسم: " + user["name"] + "
+"
+            "• الموبايل: " + user["phone"] + "
+"
+            "• الكود: " + user["code"] + "
+"
+            "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
+
+"
+            "🎁 الكود الخاص بيك:
+"
+            "🔑 " + user["code"] + "
+
+"
+            "🔗 لينك التسويق (Referral):
+" + referral_url + "
+
+"
+            "📊 لوحة التحكم:
+" + partner_url + "
+
+"
+            "📖 شرح الروابط:
+
+"
+            "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
+"
+            "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
+"
+            "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
+
+"
+            "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
         )
+
         sent_msg = await message.answer(welcome_back, reply_markup=get_links_inline_kb(user["code"]))
         users[chat_id]["main_msg_id"] = sent_msg.message_id
         save_data()
         return
 
     welcome_text = (
-        "هلا بيك في D-Perfu! العطور مش بس براند، معانا استثمار.\n\n"
-        "نظام الافلييت بتاعنا معمول مخصوص عشانك! من غير اي راس مال، هتقدر تكسب فلوس من كل عملية شراء بتتم من خلالك.\n\n"
+        "هلا بيك في D-Perfu! العطور مش بس براند، العطور معانا استثمار.
+
+"
+        "نظام الافلييت بتاعنا معمول مخصوص عشانك! من غير اي راس مال، هتقدر تكسب فلوس من كل عملية شراء بتتم من خلالك.
+
+"
+        "الدنيا سهلة خالص:
+"
+        "هتاخد لينك وكود خاص بيك لوحدك.
+"
+        "هتشير اللينك مع صحابك ومعارفك وعلى السوشيال ميديا.
+"
+        "اي حد يشتري.. عمولتك في جيبك، وتقدر تسحبها في اي وقت.
+
+"
+        "اتفرج على المنتجات وشوف جودة عطورنا الاول من هنا:
+"
+        "https://d-perfu.vercel.app/
+
+"
         "حابب تنضم لينا وتبدأ تكسب؟ كمل خطوات التسجيل تحت.."
     )
+
     await message.answer(welcome_text, reply_markup=get_welcome_inline_kb())
 
 # ============ CALLBACK HANDLERS ============
 @dp.callback_query(F.data == "register")
 async def cb_register(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer("يلا نسجلك!")
-    bot_msg = await callback.message.answer("يلا نسجلك!\n\nاول حاجة، اكتب اسمك الكامل:")
+    bot_msg = await callback.message.answer("يلا نسجلك!
+
+اول حاجة، اكتب اسمك الكامل:")
     await state.update_data(bot_name_msg_id=bot_msg.message_id)
     await state.set_state(Registration.waiting_name)
 
 @dp.callback_query(F.data == "contact")
 async def cb_contact(callback: types.CallbackQuery, state: FSMContext):
-    await callback.answer()
+    await callback.answer("تواصل معنا!")
+
+    # Delete previous message if it was a support flow
     try:
         await bot.delete_message(callback.from_user.id, callback.message.message_id)
     except Exception:
@@ -227,8 +360,15 @@ async def cb_contact(callback: types.CallbackQuery, state: FSMContext):
 
     bot_msg = await bot.send_message(
         callback.from_user.id,
-        "📞 تواصل مع الدعم\n\nاكتب لنا المشكلة او الاستفسار اللي عندك:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]])
+        "📞 تواصل مع الدعم
+
+"
+        "اكتب لنا المشكلة او الاستفسار اللي عندك:
+"
+        "(ممكن تكتب تفاصيل كاملة)",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]
+        ])
     )
     await state.update_data(support_msg_id=bot_msg.message_id)
     await state.set_state(SupportTicket.waiting_issue)
@@ -240,19 +380,34 @@ async def process_support_issue(message: types.Message, state: FSMContext):
         await message.answer("لو سمحت اكتب تفاصيل اكتر:")
         return
 
-    try: await bot.delete_message(message.chat.id, message.message_id)
-    except Exception: pass
+    # Delete user's message
+    try:
+        await bot.delete_message(message.chat.id, message.message_id)
+    except Exception:
+        pass
 
     data = await state.get_data()
+
+    # Delete previous bot message
     if 'support_msg_id' in data:
-        try: await bot.delete_message(message.chat.id, data['support_msg_id'])
-        except Exception: pass
+        try:
+            await bot.delete_message(message.chat.id, data['support_msg_id'])
+        except Exception:
+            pass
 
     await state.update_data(issue=issue_text)
+
     bot_msg = await bot.send_message(
         message.chat.id,
-        "📱 دلوقتي ارسل رقم واتسابك علشان نقدر نتواصل معاك:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]])
+        "📱 تمام!
+
+"
+        "دلوقتي ارسل رقم واتسابك علشان نقدر نتواصل معاك:
+"
+        "(مثلا: 01234567890)",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ الغاء", callback_data="back_to_main_delete")]
+        ])
     )
     await state.update_data(support_msg_id=bot_msg.message_id)
     await state.set_state(SupportTicket.waiting_whatsapp)
@@ -260,37 +415,105 @@ async def process_support_issue(message: types.Message, state: FSMContext):
 @dp.message(SupportTicket.waiting_whatsapp)
 async def process_support_whatsapp(message: types.Message, state: FSMContext):
     whatsapp = message.text.strip()
+
+    # Basic validation
     if not whatsapp.replace("+", "").replace(" ", "").isdigit() or len(whatsapp) < 8:
         await message.answer("رقم واتساب مش صحيح، جرب تاني:")
         return
 
-    try: await bot.delete_message(message.chat.id, message.message_id)
-    except Exception: pass
+    # Delete user's message
+    try:
+        await bot.delete_message(message.chat.id, message.message_id)
+    except Exception:
+        pass
 
     data = await state.get_data()
     issue_text = data.get('issue', 'لا يوجد تفاصيل')
 
+    # Delete previous bot message
     if 'support_msg_id' in data:
-        try: await bot.delete_message(message.chat.id, data['support_msg_id'])
-        except Exception: pass
+        try:
+            await bot.delete_message(message.chat.id, data['support_msg_id'])
+        except Exception:
+            pass
 
-    confirm_msg = await bot.send_message(message.chat.id, "✅ تم استلام طلبك بنجاح! هنرد عليك في أقرب وقت.")
-    
+    # Send confirmation to user
+    confirm_msg = await bot.send_message(
+        message.chat.id,
+        "✅ تم استلام طلبك بنجاح!
+
+"
+        "📋 المشكلة: " + issue_text + "
+"
+        "📱 واتساب: " + whatsapp + "
+
+"
+        "هنرد عليك في اقرب وقت ان شاء الله 🙏"
+    )
+
+    # Send to admin
     user = users.get(message.chat.id)
-    admin_text = f"🎫 تيكت دعم جديد!\n\n👤 المستخدم: {user['name'] if user else 'Unknown'}\n📋 المشكلة: {issue_text}\n📱 واتساب: {whatsapp}"
-    try: await bot.send_message(ADMIN_ID, admin_text)
-    except Exception as e: logging.error(f"Admin support alert failed: {e}")
+    user_name = user['name'] if user else 'Unknown'
+    user_phone = user['phone'] if user else 'N/A'
 
+    admin_text = (
+        "🎫 تيكت دعم جديد!
+
+"
+        "👤 المستخدم: " + user_name + "
+"
+        "📱 موبايل المسجل: " + user_phone + "
+"
+        "🆔 ID: " + str(message.chat.id) + "
+
+"
+        "📋 المشكلة:
+"
+        "------------------------------
+"
+        + issue_text + "
+"
+        "------------------------------
+
+"
+        "📱 واتساب للتواصل: " + whatsapp + "
+
+"
+        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M")
+    )
+
+    try:
+        await bot.send_message(ADMIN_ID, admin_text)
+    except Exception as e:
+        logging.error(f"Failed to send support ticket to admin: {e}")
+
+    # Auto-delete confirmation after 5 seconds
     await asyncio.sleep(5)
-    try: await bot.delete_message(message.chat.id, confirm_msg.message_id)
-    except Exception: pass
+    try:
+        await bot.delete_message(message.chat.id, confirm_msg.message_id)
+    except Exception:
+        pass
+
     await state.clear()
+
+@dp.callback_query(F.data == "back_to_main")
+async def cb_back_to_main(callback: types.CallbackQuery, state: FSMContext):
+    await callback.answer("رجوع للقائمة")
+    await state.clear()
+    chat_id = callback.from_user.id
+    try:
+        await bot.delete_message(chat_id, callback.message.message_id)
+    except Exception:
+        pass
 
 @dp.callback_query(F.data == "back_to_main_delete")
 async def cb_back_to_main_delete(callback: types.CallbackQuery, state: FSMContext):
-    await callback.answer()
-    try: await bot.delete_message(callback.from_user.id, callback.message.message_id)
-    except Exception: pass
+    await callback.answer("رجوع للقائمة")
+    chat_id = callback.from_user.id
+    try:
+        await bot.delete_message(chat_id, callback.message.message_id)
+    except Exception:
+        pass
     await state.clear()
 
 @dp.callback_query(F.data == "show_links")
@@ -299,22 +522,70 @@ async def cb_show_links(callback: types.CallbackQuery):
     if chat_id not in users:
         await callback.answer("لازم تسجل الاول!", show_alert=True)
         return
-    await callback.answer()
+    await callback.answer("روابطك")
     user = users[chat_id]
-    links_text = f"📦 روابطك في D-Perfu\n\n🔑 الكود: {user['code']}\n🔗 اللينك: {REFERRAL_BASE + user['code']}"
+    partner_url = PARTNER_BASE + user["code"]
+    referral_url = REFERRAL_BASE + user["code"]
+    links_text = (
+        "📦 روابطك في D-Perfu
+
+"
+        "👤 بياناتك:
+"
+        "• الاسم: " + user["name"] + "
+"
+        "• الموبايل: " + user["phone"] + "
+"
+        "• الكود: " + user["code"] + "
+"
+        "• تاريخ التسجيل: " + user.get("registered_at", "غير معروف") + "
+
+"
+        "🎁 الكود الخاص بيك:
+"
+        "🔑 " + user["code"] + "
+
+"
+        "🔗 لينك التسويق (Referral):
+" + referral_url + "
+
+"
+        "📊 لوحة التحكم:
+" + partner_url + "
+
+"
+        "📖 شرح الروابط:
+
+"
+        "🔑 الكود: هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك
+"
+        "🔗 لينك التسويق: شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك
+"
+        "📊 لوحة التحكم: شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها
+
+"
+        "💡 نصيحة: انسخ اللينك وشاركه على فيسبوك، واتساب، او اي مكان!"
+    )
     await callback.message.answer(links_text, reply_markup=get_links_inline_kb(user["code"]))
 
 @dp.callback_query(F.data == "withdraw_request")
 async def cb_withdraw_request(callback: types.CallbackQuery, state: FSMContext):
-    await callback.answer()
-    if callback.from_user.id not in users:
+    await callback.answer("طلب سحب")
+    chat_id = callback.from_user.id
+    if chat_id not in users:
         await callback.answer("لازم تسجل الاول!", show_alert=True)
         return
-    sent_msg = await bot.send_message(callback.from_user.id, "💰 طلب سحب\n\nاختار طريقة الدفع:", reply_markup=get_payment_inline_kb())
+    sent_msg = await bot.send_message(
+        chat_id,
+        "💰 طلب سحب
+
+اختار طريقة الدفع:",
+        reply_markup=get_payment_inline_kb()
+    )
     await state.update_data(withdraw_msg_id=sent_msg.message_id)
     await state.set_state(Withdrawal.choose_method)
 
-# ============ REGISTRATION LOGIC ============
+# ============ REGISTRATION ============
 @dp.message(Registration.waiting_name)
 async def process_name(message: types.Message, state: FSMContext):
     name = message.text.strip()
@@ -322,12 +593,17 @@ async def process_name(message: types.Message, state: FSMContext):
         await message.answer("الاسم قصير جدا، جرب تاني:")
         return
     data = await state.get_data()
-    try: await bot.delete_message(message.chat.id, data["bot_name_msg_id"])
-    except Exception: pass
-    
+    if 'bot_name_msg_id' in data:
+        try:
+            await bot.delete_message(message.chat.id, data["bot_name_msg_id"])
+        except Exception:
+            pass
     await state.update_data(name=name)
     await message.delete()
-    bot_msg = await message.answer(f"تمام {name}!\n\nدلوقتي ارسل رقم موبايلك للتواصل:")
+    msg = "تمام " + name + "!
+
+دلوقتي ارسل رقم موبايلك للتواصل:"
+    bot_msg = await message.answer(msg)
     await state.update_data(bot_phone_msg_id=bot_msg.message_id)
     await state.set_state(Registration.waiting_phone)
 
@@ -338,50 +614,158 @@ async def process_phone(message: types.Message, state: FSMContext):
         await message.answer("رقم الموبايل مش صحيح، جرب تاني:")
         return
     data = await state.get_data()
-    try:
-        await bot.delete_message(message.chat.id, data["bot_phone_msg_id"])
-    except Exception: pass
-    
+    if 'bot_phone_msg_id' in data:
+        try:
+            await bot.delete_message(message.chat.id, data["bot_phone_msg_id"])
+        except Exception:
+            pass
+    if 'bot_name_msg_id' in data:
+        try:
+            await bot.delete_message(message.chat.id, data["bot_name_msg_id"])
+        except Exception:
+            pass
     await message.delete()
+    name = data["name"]
     chat_id = message.chat.id
     code = generate_code(chat_id)
     users[chat_id] = {
-        'name': data["name"],
+        'name': name,
         'phone': phone,
         'code': code,
         'registered_at': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'main_msg_id': None,
     }
     save_data()
-    
-    progress_msg = await message.answer("جاري انشاء حسابك...\n\n[----------] 0%")
-    for i in range(1, 6):
-        await asyncio.sleep(0.5)
-        bar_text = f"جاري انشاء حسابك...\n\n[{'='*i}{'-'*(10-i)}] {i*20}%"
-        await progress_msg.edit_text(bar_text)
-    await progress_msg.delete()
+    admin_notify = (
+        "مسوق جديد سجل!
 
-    success_text = f"✅ تم تسجيل حسابك بنجاح!\n\n🎁 كودك الفريد: {code}\n🔗 لينك التسويق: {REFERRAL_BASE + code}"
-    sent_msg = await message.answer(success_text, reply_markup=get_links_inline_kb(code))
+"
+        "الاسم: " + name + "
+"
+        "الموبايل: " + phone + "
+"
+        "الكود: " + code + "
+"
+        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
+
+"
+        "اجمالي المسجلين: " + str(len(users))
+    )
+    try:
+        await bot.send_message(ADMIN_ID, admin_notify)
+    except Exception:
+        pass
+    progress_msg = await message.answer("جاري انشاء حسابك...
+
+[----------] 0%")
+    for i in range(1, 6):
+        await asyncio.sleep(1)
+        filled = "=" * i
+        empty = "-" * (10 - i)
+        percent = i * 20
+        bar_text = "جاري انشاء حسابك...
+
+[" + filled + empty + "] " + str(percent) + "%"
+        await progress_msg.edit_text(bar_text)
+    await asyncio.sleep(0.5)
+    await progress_msg.delete()
+    partner_url = PARTNER_BASE + code
+    referral_url = REFERRAL_BASE + code
+    success_text = (
+        "✅ تم تسجيل حسابك بنجاح في D-Perfu!
+
+"
+        "👤 بياناتك:
+"
+        "• الاسم: " + name + "
+"
+        "• الموبايل: " + phone + "
+"
+        "• تاريخ التسجيل: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
+
+"
+        "🎁 الكود الخاص بيك:
+"
+        "🔑 " + code + "
+
+"
+        "🔗 لينك التسويق (Referral):
+" + referral_url + "
+
+"
+        "📊 لوحة التحكم:
+" + partner_url + "
+
+"
+        "📖 شرح الروابط:
+
+"
+        "🔑 الكود:
+"
+        "هو معرفك الفريد اللي بيستخدم في تتبع مبيعاتك.
+"
+        "كل عميل بيستخدم الكود بتاعك، العمولة بتتسجل ليك.
+
+"
+        "🔗 لينك التسويق:
+"
+        "شارك اللينك ده مع اي حد - كل ما حد يشتري من خلاله بتاخد عمولتك.
+"
+        "ممكن تشاركه على فيسبوك، واتساب، انستجرام، تيك توك، او اي مكان!
+
+"
+        "📊 لوحة التحكم:
+"
+        "شوف احصائياتك، مبيعاتك، والفلوس اللي كسبتها.
+"
+        "تقدر تتابع كل حاجة من هناك.
+
+"
+        "💡 نصائح للنجاح:
+"
+        "• انسخ اللينك وشاركه مع صحابك ومعارفك
+"
+        "• انشر على السوشيال ميديا (فيسبوك، انستجرام، تيك توك)
+"
+        "• شارك الكود مع العملاء اللي بيشتروا مباشرة
+"
+        "• كل ما حد يشتري من خلالك، عمولتك في جيبك!
+
+"
+        "📞 للاستفسارات: اضغط تواصل معنا من القائمة"
+    )
+    sent_msg = await message.answer(success_text, reply_markup=get_success_inline_kb(code))
     users[chat_id]["main_msg_id"] = sent_msg.message_id
     save_data()
     await state.clear()
 
-# ============ WITHDRAWAL PROCESS ============
+# ============ WITHDRAWAL SYSTEM ============
 @dp.callback_query(F.data.startswith("withdraw:"))
 async def choose_payment_method(callback: types.CallbackQuery, state: FSMContext):
     method = callback.data.split(":")[1]
-    method_name = "Vodafone Cash" if method == "wallet" else "Instapay"
-    await callback.answer()
+    method_name = "Vodafone Cash / Wallet" if method == "wallet" else "Instapay"
+    await callback.answer("اختارت: " + method_name)
     await state.update_data(method=method, method_name=method_name)
     data = await state.get_data()
-    
-    await bot.edit_message_text(
-        chat_id=callback.from_user.id,
-        message_id=data.get("withdraw_msg_id"),
-        text=f"💸 {method_name}\n\nاكتب رقم المحفظة أو الحساب للاستلام:",
-        reply_markup=None
-    )
+    withdraw_msg_id = data.get("withdraw_msg_id")
+    if withdraw_msg_id:
+        try:
+            await bot.edit_message_text(
+                chat_id=callback.from_user.id,
+                message_id=withdraw_msg_id,
+                text=method_name + "
+
+اكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:",
+                reply_markup=None
+            )
+        except Exception:
+            pass
+    else:
+        await callback.message.answer(
+            method_name + "
+
+اكتب رقم الموبايل او رقم الحساب اللي عايز تستلم عليه:"
+        )
     await state.set_state(Withdrawal.enter_account)
 
 @dp.message(Withdrawal.enter_account)
@@ -391,148 +775,503 @@ async def process_account_number(message: types.Message, state: FSMContext):
         await message.answer("الرقم قصير جدا، جرب تاني:")
         return
     data = await state.get_data()
+    method = data["method"]
+    method_name = data["method_name"]
+    withdraw_msg_id = data.get("withdraw_msg_id")
     user = users[message.chat.id]
-    try: await message.delete()
-    except Exception: pass
-    
-    request_id = f"WD{message.chat.id}{int(asyncio.get_event_loop().time())}"
+    try:
+        await bot.delete_message(message.chat.id, message.message_id)
+    except Exception:
+        pass
+    request_id = "WD" + str(message.chat.id) + str(int(asyncio.get_event_loop().time()))
     withdrawal_requests[request_id] = {
         "user_id": message.chat.id,
         "user_name": user["name"],
-        "method": data["method_name"],
+        "method": method_name,
         "account": account,
         "status": "pending",
         "requested_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "user_message_id": data.get("withdraw_msg_id")
+        "admin_message_id": None,
     }
-    save_data()
+    msg = (
+        "✅ تم ارسال طلب السحب بنجاح!
 
-    await bot.edit_message_text(
-        chat_id=message.chat.id,
-        message_id=data.get("withdraw_msg_id"),
-        text="✅ تم إرسال طلب السحب بنجاح! سيتم مراجعته وتحويله قريباً."
+"
+        "الطريقة: " + method_name + "
+"
+        "الحساب: " + account + "
+
+"
+        "هنراجع طلبك ونحولك الفلوس في اقرب وقت.
+"
+        "هنبعتلك رسالة لما يتم التحويل"
     )
-    
-    admin_text = f"💰 طلب سحب جديد!\n👤 {user['name']}\n📱 {data['method_name']}: {account}"
-    await bot.send_message(ADMIN_ID, admin_text, reply_markup=get_admin_action_inline_kb(request_id))
+    if withdraw_msg_id:
+        try:
+            await bot.edit_message_text(
+                chat_id=message.chat.id,
+                message_id=withdraw_msg_id,
+                text=msg,
+                reply_markup=None
+            )
+            withdrawal_requests[request_id]["user_message_id"] = withdraw_msg_id
+        except Exception:
+            sent_msg = await message.answer(msg)
+            withdrawal_requests[request_id]["user_message_id"] = sent_msg.message_id
+    else:
+        sent_msg = await message.answer(msg)
+        withdrawal_requests[request_id]["user_message_id"] = sent_msg.message_id
+    save_data()
+    admin_text = (
+        "طلب سحب جديد!
+
+"
+        "الاسم: " + user["name"] + "
+"
+        "الموبايل: " + user["phone"] + "
+"
+        "الكود: " + user["code"] + "
+
+"
+        "الطريقة: " + method_name + "
+"
+        "الحساب: " + account + "
+
+"
+        "الوقت: " + datetime.now().strftime("%Y-%m-%d %H:%M") + "
+
+"
+        "اضغط تم التحويل لما تخلص التحويل"
+    )
+    await bot.send_message(
+        ADMIN_ID,
+        admin_text,
+        reply_markup=get_admin_action_inline_kb(request_id)
+    )
     await state.clear()
 
-# ============ ADMIN ACTIONS ============
+# ============ ADMIN APPROVAL ============
 @dp.callback_query(F.data.startswith("approve:"))
 async def approve_withdrawal(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
-    req_id = callback.data.split(":")[1]
-    req = withdrawal_requests.get(req_id)
-    if not req or req["status"] == "completed": return
-    
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("مش مسموح ليك!", show_alert=True)
+        return
+    request_id = callback.data.split(":")[1]
+    if request_id not in withdrawal_requests:
+        await callback.answer("الطلب مش موجود!", show_alert=True)
+        return
+    req = withdrawal_requests[request_id]
+    if req["status"] == "completed":
+        await callback.answer("تم التحويل قبل كده!", show_alert=True)
+        return
     req["status"] = "completed"
+    req["completed_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+    try:
+        if req.get("user_message_id"):
+            await bot.delete_message(req["user_id"], req["user_message_id"])
+    except Exception:
+        pass
+    completed_text = (
+        "✅ تم التحويل!
+
+"
+        "الاسم: " + req["user_name"] + "
+"
+        "الطريقة: " + req["method"] + "
+"
+        "الحساب: " + req["account"] + "
+
+"
+        "تم التحويل بنجاح
+"
+        "الوقت: " + req["completed_at"]
+    )
+    await callback.message.edit_text(completed_text)
+    user_msg = (
+        "✅ تم تحويل المبلغ!
+
+"
+        "الطريقة: " + req["method"] + "
+"
+        "الحساب: " + req["account"] + "
+
+"
+        "شكرا ليك!"
+    )
+    try:
+        await bot.send_message(req["user_id"], user_msg)
+        logging.info(f"Sent approval notification to user {req['user_id']}")
+    except Exception as e:
+        logging.error(f"Failed to send approval notification: {e}")
+    # Schedule main message refresh after 24 hours
+    asyncio.create_task(refresh_main_message_after_24h(req["user_id"]))
     save_data()
-    await callback.message.edit_text(f"✅ تم تأكيد التحويل لـ {req['user_name']}")
-    try: await bot.send_message(req["user_id"], f"✅ تم تحويل أموالك بنجاح على {req['method']} ({req['account']})")
-    except Exception: pass
+    await callback.answer("تم التحويل واخطار المستخدم!")
 
 @dp.callback_query(F.data.startswith("reject:"))
 async def reject_withdrawal(callback: types.CallbackQuery):
-    if callback.from_user.id != ADMIN_ID: return
-    req_id = callback.data.split(":")[1]
-    req = withdrawal_requests.get(req_id)
-    if not req: return
-    
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("مش مسموح ليك!", show_alert=True)
+        return
+    request_id = callback.data.split(":")[1]
+    if request_id not in withdrawal_requests:
+        await callback.answer("الطلب مش موجود!", show_alert=True)
+        return
+    req = withdrawal_requests[request_id]
     req["status"] = "rejected"
-    save_data()
-    await callback.message.edit_text(f"❌ تم رفض طلب {req['user_name']}")
-    try: await bot.send_message(req["user_id"], "❌ تم رفض طلب السحب الخاص بك. تواصل مع الدعم للاستفسار.")
-    except Exception: pass
+    try:
+        if req.get("user_message_id"):
+            await bot.delete_message(req["user_id"], req["user_message_id"])
+    except Exception:
+        pass
+    rejected_text = (
+        "❌ تم الرفض!
 
-# ============ BROADCAST SYSTEM ============
+"
+        "الاسم: " + req["user_name"] + "
+"
+        "الطريقة: " + req["method"] + "
+"
+        "الحساب: " + req["account"] + "
+
+"
+        "تم رفض الطلب"
+    )
+    await callback.message.edit_text(rejected_text)
+    await bot.send_message(
+        req["user_id"],
+        "❌ تم رفض طلب السحب
+
+"
+        "لو عندك استفسار، تواصل معانا من خلال تواصل معنا"
+    )
+    save_data()
+    await callback.answer("تم الرفض واخطار المستخدم!")
+
+# ============ BROADCAST COMMAND ============
 @dp.message(Command("broadcast"))
 async def cmd_broadcast(message: types.Message, state: FSMContext):
-    if message.chat.id != ADMIN_ID: return
-    await message.answer("ارسل الرسالة (نص، صورة، إلخ) لإرسالها للكل:")
+    if message.chat.id != ADMIN_ID:
+        await message.answer("مش مسموح ليك!")
+        return
+    await message.answer(
+        "ارسل الرسالة اللي عايز تبعتها لكل المستخدمين:
+
+"
+        "ملاحظة: الرسالة ممكن تكون نص، صورة، فيديو، او اي حاجة."
+    )
     await state.set_state(Broadcast.waiting_message)
 
 @dp.message(Broadcast.waiting_message)
 async def process_broadcast(message: types.Message, state: FSMContext):
     await state.clear()
-    if not users: return
-    
+    total_users = len(users)
+    if total_users == 0:
+        await message.answer("مفيش مستخدمين مسجلين!")
+        return
     sent_count = 0
-    await message.answer(f"جاري الإرسال لـ {len(users)} مستخدم...")
+    failed_count = 0
+    global broadcast_messages
+    broadcast_messages = {}
+    await message.answer("جاري الارسال...
+عدد المستخدمين: " + str(total_users))
     for user_id in users.keys():
         try:
             sent_msg = await message.copy_to(user_id)
-            if user_id not in broadcast_messages: broadcast_messages[user_id] = []
+            if user_id not in broadcast_messages:
+                broadcast_messages[user_id] = []
             broadcast_messages[user_id].append(sent_msg.message_id)
             sent_count += 1
-            await asyncio.sleep(0.05)
-        except Exception: pass
+            await asyncio.sleep(0.1)
+        except Exception:
+            failed_count += 1
     save_data()
-    await message.answer(f"📢 تم البث بنجاح لـ {sent_count} مستخدم.\nللتراجع ومسح الرسائل أرسل: /broadcastclear")
+    result_text = (
+        "تم الارسال!
 
-# ============ BROADCAST CLEAR ============
+"
+        "عدد المستخدمين: " + str(total_users) + "
+"
+        "تم الارسال: " + str(sent_count) + "
+"
+        "فشل: " + str(failed_count) + "
+
+"
+        "للمسح: اكتب /broadcastclear"
+    )
+    await message.answer(result_text)
+
+# ============ BROADCAST CLEAR COMMAND ============
 @dp.message(Command("broadcastclear"))
 async def cmd_broadcast_clear(message: types.Message, state: FSMContext):
-    if message.chat.id != ADMIN_ID: return
+    if message.chat.id != ADMIN_ID:
+        await message.answer("مش مسموح ليك!")
+        return
+    total_users = len(users)
     total_broadcasts = sum(len(msgs) for msgs in broadcast_messages.values())
     if total_broadcasts == 0:
         await message.answer("مفيش رسايل بث لمسحها!")
         return
     confirm_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="نعم، امسح", callback_data="confirm_clear_broadcast"), 
-         InlineKeyboardButton(text="لا، الغي", callback_data="cancel_clear_broadcast")],
+        [InlineKeyboardButton(text="نعم، امسح", callback_data="confirm_clear_broadcast"), InlineKeyboardButton(text="لا، الغي", callback_data="cancel_clear_broadcast")],
     ])
-    await message.answer(f"⚠️ هل أنت متأكد من مسح {total_broadcasts} رسالة من عند كل المستخدمين؟", reply_markup=confirm_kb)
+    await message.answer(
+        "تحذير!
+
+"
+        "هتمسح " + str(total_broadcasts) + " رسالة بث من شات " + str(total_users) + " مستخدم
+"
+        "الرسايل هتتمسح من عند المستخدمين.
+
+"
+        "متأكد؟",
+        reply_markup=confirm_kb
+    )
     await state.set_state(BroadcastDelete.waiting_confirm)
 
 @dp.callback_query(F.data == "confirm_clear_broadcast", BroadcastDelete.waiting_confirm)
 async def confirm_broadcast_clear(callback: types.CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await callback.message.delete()
     await state.clear()
-    await callback.message.edit_text("🔄 جاري سحب ومسح الرسائل من شات المستخدمين...")
-    
     deleted_count = 0
-    for user_id, msg_ids in list(broadcast_messages.items()):
+    failed_count = 0
+    total_to_delete = sum(len(msgs) for msgs in broadcast_messages.values())
+    status_msg = await callback.message.answer(
+        "جاري المسح...
+0 / " + str(total_to_delete)
+    )
+    processed = 0
+    users_to_clear = list(broadcast_messages.keys())
+    for user_id in users_to_clear:
+        msg_ids = broadcast_messages.get(user_id, [])
         for msg_id in msg_ids:
             try:
-                await bot.delete_message(chat_id=user_id, message_id=msg_id)
+                await bot.delete_message(user_id, msg_id)
                 deleted_count += 1
-            except Exception: pass
-    
+            except Exception:
+                failed_count += 1
+            processed += 1
+            if processed % 10 == 0:
+                try:
+                    await status_msg.edit_text(
+                        "جاري المسح...
+" + str(processed) + " / " + str(total_to_delete)
+                    )
+                except Exception:
+                    pass
+        await asyncio.sleep(0.1)
     broadcast_messages.clear()
     save_data()
-    await callback.message.answer(f"🗑️ تم حذف {deleted_count} رسالة بنجاح من عند المستخدمين.")
+    try:
+        await status_msg.edit_text(
+            "تم المسح!
+
+"
+            "تم المسح: " + str(deleted_count) + "
+"
+            "فشل: " + str(failed_count)
+        )
+    except Exception:
+        await callback.message.answer(
+            "تم المسح!
+
+"
+            "تم المسح: " + str(deleted_count) + "
+"
+            "فشل: " + str(failed_count)
+        )
 
 @dp.callback_query(F.data == "cancel_clear_broadcast", BroadcastDelete.waiting_confirm)
 async def cancel_broadcast_clear(callback: types.CallbackQuery, state: FSMContext):
+    await callback.answer("تم الالغاء!")
+    await callback.message.delete()
     await state.clear()
-    await callback.message.edit_text("❌ تم إلغاء عملية المسح.")
+    await callback.message.answer("تم الالغاء.")
 
-# ============ WEB SERVER FOR HEALTH CHECK (RENDER) ============
-async def handle_health_check(request):
-    return web.Response(text="Bot is running fine!", status=200)
+# ============ BACKUP & RESTORE COMMANDS ============
+@dp.message(Command("backup"))
+async def cmd_backup(message: types.Message):
+    if message.chat.id != ADMIN_ID:
+        await message.answer("مش مسموح ليك!")
+        return
+    try:
+        backup_file = create_backup()
+        with open(backup_file, "rb") as f:
+            await bot.send_document(
+                ADMIN_ID,
+                document=types.FSInputFile(backup_file),
+                caption="Backup created!
+File: " + backup_file
+            )
+    except Exception as e:
+        await message.answer("Error creating backup: " + str(e))
+
+@dp.message(Command("restore"))
+async def cmd_restore(message: types.Message):
+    if message.chat.id != ADMIN_ID:
+        await message.answer("مش مسموح ليك!")
+        return
+    await message.answer(
+        "ابعت ملف الباك اب (backup_xxx.json) علشان نسترجع البيانات.
+
+"
+        "تحذير: البيانات الحالية هتتستبدل!"
+    )
+
+@dp.message(F.document)
+async def handle_document(message: types.Message):
+    if message.chat.id != ADMIN_ID:
+        return
+    file_name = message.document.file_name
+    if not file_name.startswith("backup_") or not file_name.endswith(".json"):
+        await message.answer("الملف مش باك اب صحيح!")
+        return
+    try:
+        file = await bot.get_file(message.document.file_id)
+        download_path = os.path.join(BACKUP_FOLDER, file_name)
+        await bot.download_file(file.file_path, download_path)
+        restore_backup(download_path)
+        await message.answer(
+            "تم استرجاع البيانات بنجاح!
+
+"
+            "عدد المستخدمين: " + str(len(users)) + "
+"
+            "عدد طلبات السحب: " + str(len(withdrawal_requests))
+        )
+    except Exception as e:
+        await message.answer("Error restoring backup: " + str(e))
+
+# ============ ADMIN PANEL ============
+@dp.callback_query(F.data == "admin_panel")
+async def cb_admin_panel(callback: types.CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("مش مسموح ليك!", show_alert=True)
+        return
+    await callback.answer("لوحة الأدمن")
+    total_users = len(users)
+    total_requests = len(withdrawal_requests)
+    pending_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "pending")
+    total_broadcasts = sum(len(msgs) for msgs in broadcast_messages.values())
+    admin_text = (
+        "🔧 لوحة الأدمن
+
+"
+        "عدد المسجلين: " + str(total_users) + "
+"
+        "اجمالي طلبات السحب: " + str(total_requests) + "
+"
+        "طلبات معلقة: " + str(pending_requests) + "
+"
+        "رسايل بث قابلة للمسح: " + str(total_broadcasts) + "
+
+"
+        "Commands:
+"
+        "/broadcast - ارسال رسالة للكل
+"
+        "/broadcastclear - مسح رسايل البث
+"
+        "/backup - باك يدوي
+"
+        "/restore - استرجاع باك اب"
+    )
+    await callback.message.answer(admin_text, reply_markup=get_admin_inline_kb())
+
+@dp.callback_query(F.data == "admin_withdrawals")
+async def cb_admin_withdrawals(callback: types.CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("مش مسموح ليك!", show_alert=True)
+        return
+    await callback.answer("طلبات السحب")
+    pending = [r for r in withdrawal_requests.values() if r["status"] == "pending"]
+    if not pending:
+        await callback.message.answer("مفيش طلبات سحب معلقة حاليا!")
+        return
+    for req in pending:
+        req_text = (
+            "📋 طلب سحب معلق
+
+"
+            "الاسم: " + req["user_name"] + "
+"
+            "الطريقة: " + req["method"] + "
+"
+            "الحساب: " + req["account"] + "
+"
+            "الوقت: " + req["requested_at"]
+        )
+        req_kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ تم التحويل", callback_data="approve:" + list(withdrawal_requests.keys())[list(withdrawal_requests.values()).index(req)]), InlineKeyboardButton(text="❌ رفض", callback_data="reject:" + list(withdrawal_requests.keys())[list(withdrawal_requests.values()).index(req)])],
+        ])
+        await callback.message.answer(req_text, reply_markup=req_kb)
+
+@dp.callback_query(F.data == "admin_stats")
+async def cb_admin_stats(callback: types.CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("مش مسموح ليك!", show_alert=True)
+        return
+    await callback.answer("الإحصائيات")
+    total_users = len(users)
+    total_requests = len(withdrawal_requests)
+    pending_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "pending")
+    completed_requests = sum(1 for r in withdrawal_requests.values() if r["status"] == "completed")
+    stats_text = (
+        "📊 احصائيات المنصة
+
+"
+        "اجمالي المسجلين: " + str(total_users) + "
+"
+        "اجمالي طلبات السحب: " + str(total_requests) + "
+"
+        "طلبات معلقة: " + str(pending_requests) + "
+"
+        "طلبات مكتملة: " + str(completed_requests)
+    )
+    await callback.message.answer(stats_text, reply_markup=get_back_inline_kb())
+
+
+# ============ RENDER WEB SERVER (Health Check) ============
+async def health_check(request):
+    """Health check endpoint for Render"""
+    return web.Response(text="Bot is running!", status=200)
 
 async def start_web_server():
+    """Start a simple web server to keep Render happy"""
     app = web.Application()
-    app.router.add_get('/', handle_health_check)
+    app.router.add_get("/", health_check)
+    app.router.add_get("/health", health_check)
+
+    port = int(os.environ.get("PORT", 8080))
     runner = web.AppRunner(app)
     await runner.setup()
-    # Render assigns dynamic port to PORT environment variable
-    port = int(os.environ.get("PORT", 8080))
-    site = web.TCPSite(runner, '0.0.0.0', port)
+    site = web.TCPSite(runner, host="0.0.0.0", port=port)
     await site.start()
-    logging.info(f"Health check web server started on port {port}")
+    logging.info(f"Web server started on port {port}")
+    return runner
 
-# ============ MAIN RUNNER ============
+
+# ============ MAIN ============
 async def main():
-    # Start Web Server for Render
-    asyncio.create_task(start_web_server())
-    # Start Background Daily Backup Task
-    asyncio.create_task(daily_backup_task())
-    # Start Bot Polling
-    logging.info("Bot polling starting...")
-    await dp.start_polling(bot)
+    # Start web server first (Render requires this)
+    web_runner = await start_web_server()
 
-if __name__ == '__main__':
+    # Delete webhook and start polling
+    await bot.delete_webhook(drop_pending_updates=True)
+
+    # Start background tasks
+    asyncio.create_task(daily_backup_task())
+
+    logging.info("Bot starting polling...")
+
+    # Start polling (this blocks)
+    await dp.start_polling(bot, allowed_updates=["message", "callback_query", "edited_message"])
+
+if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        logging.info("Bot stopped.")
+    except KeyboardInterrupt:
+        logging.info("Bot stopped by user")
+    except Exception as e:
+        logging.error(f"Fatal error: {e}")
