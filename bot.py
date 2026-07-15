@@ -183,7 +183,13 @@ async def daily_backup_task():
         await asyncio.sleep(wait_seconds)
         try:
             backup_file = create_backup()
-            await bot.send_message(ADMIN_ID, "Backup daily created!\nFile: " + backup_file)
+            # Send the actual backup file attached
+            await bot.send_document(
+                ADMIN_ID,
+                document=types.FSInputFile(backup_file),
+                caption="✅ Backup daily created!\nFile: " + backup_file
+            )
+            logging.info(f"Daily backup sent: {backup_file}")
         except Exception as e:
             logging.error("Backup error: " + str(e))
 
